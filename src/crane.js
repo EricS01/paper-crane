@@ -10,6 +10,36 @@ export const THEMES = {
   mono: [[45, 48, 56], [165, 172, 185], [255, 255, 255], [255, 170, 60]],
 };
 
+// A color people mix themselves is written "main hue.edge hue.strength", like "160.45.90".
+export function readCustom(theme) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(theme);
+  if (!m) return null;
+  const [main, edge, strength] = m.slice(1).map(Number);
+  return main <= 360 && edge <= 360 && strength <= 100 ? { main, edge, strength } : null;
+}
+
+function hsl(h, s, l) {
+  const f = (n) => { const k = (n + h / 30) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return [f(0), f(8), f(4)].map((x) => Math.round(x * 255));
+}
+
+// Deep blues and purples look much darker than greens, so lift them until they glow.
+function bright(h, s) {
+  let l = 0.56, c = hsl(h, s, l);
+  while (l < 0.76 && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 95) c = hsl(h, s, (l += 0.02));
+  return c;
+}
+
+// The four colors of a theme: a named one, or one mixed from a custom color. null if it is neither.
+export function colorsOf(theme) {
+  if (typeof theme !== 'string') return null;
+  if (Object.hasOwn(THEMES, theme)) return THEMES[theme];
+  const c = readCustom(theme);
+  if (!c) return null;
+  const main = bright(c.main, c.strength / 100);
+  return [main.map((x) => Math.round(x * 0.3)), main, main.map((x) => Math.round(x + (255 - x) * 0.76)), bright(c.edge, c.strength / 100)];
+}
+
 // Seconds: folding starts, square base, narrow base, crane done.
 const BEATS = [2.15, 3.5, 4.1, 5.7];
 export const DONE = BEATS[3];
@@ -250,7 +280,7 @@ export class Crane {
   }
 
   setTheme(name) {
-    this.theme = THEMES[name] ?? THEMES.ice;
+    this.theme = colorsOf(name) ?? THEMES.ice;
   }
 
   // Swap the letters without touching their places. Emoji stay out of the paper: they would only be blobs.

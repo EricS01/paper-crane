@@ -8,7 +8,7 @@ Turn a message into a glowing paper crane made of its own letters, and send it t
 
 There are two versions here:
 
-- **Web:** write a message, pick a color, and send a link. They open it and watch it fold.
+- **Web:** write a message, pick a color or mix your own, and send a link. They open it and watch it fold.
 - **Python:** renders a vertical video (1080×1920) for Reels, TikTok or Shorts.
 
 ---

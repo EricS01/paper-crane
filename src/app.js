@@ -1,6 +1,6 @@
 // The page around the crane: write a message, watch it fold, send the link.
 // The message travels in the part of the link after "#", which browsers never send to a server.
-import { Crane, THEMES, DONE } from './crane.js';
+import { Crane, THEMES, DONE, colorsOf, readCustom } from './crane.js';
 
 const MAX = 180, MAX_NAME = 24, EXAMPLE = "Dinner on Friday? I'll cook.";
 const NAMES = { ice: 'Ice', gold: 'Gold', rose: 'Rose', violet: 'Violet', mono: 'White' };
@@ -15,7 +15,7 @@ export function unpack(hash) {
     const raw = atob(hash.replace(/^#/, '').replace(/-/g, '+').replace(/_/g, '/'));
     const [message, from, theme] = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))));
     if (typeof message !== 'string' || !message.trim()) return null;
-    return { message: message.trim().slice(0, MAX), from: typeof from === 'string' ? from.trim().slice(0, MAX_NAME) : '', theme: Object.hasOwn(THEMES, theme) ? theme : 'ice' };
+    return { message: message.trim().slice(0, MAX), from: typeof from === 'string' ? from.trim().slice(0, MAX_NAME) : '', theme: colorsOf(theme) ? theme : 'ice' };
   } catch {
     return null;
   }
@@ -46,7 +46,25 @@ const TEMPLATE = `
 <div class="pc-panel pc-got" hidden>
   <button class="pc-main" type="button" data-do="reply">Send one back</button>
   <button type="button" data-do="again">Watch again</button>
-</div>`;
+</div>
+<dialog class="pc-mix" aria-labelledby="pc-mix-title">
+  <h2 id="pc-mix-title">Mix your own color</h2>
+  <label>Paper <input type="range" name="main" min="0" max="360" /></label>
+  <label>Edges <input type="range" name="edge" min="0" max="360" /></label>
+  <label>Strength <input type="range" name="strength" min="0" max="100" /></label>
+  <div class="pc-actions">
+    <button class="pc-main" type="button" data-do="mixed">Use this color</button>
+    <button type="button" data-do="unmix">Cancel</button>
+  </div>
+</dialog>`;
+
+// Hue (0-360) and strength (0-100) of an RGB color, to start the sliders from the current one.
+function hueOf([r, g, b]) {
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 510;
+  if (!d) return [0, 0];
+  const h = hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round(h * 60), Math.min(100, Math.round((d / 255 / (1 - Math.abs(2 * l - 1))) * 100))];
+}
 
 export function mount(root, { openPath = '', makePath = '', about = '', track = () => {} } = {}) {
   root.classList.add('pc');
@@ -77,7 +95,7 @@ export function mount(root, { openPath = '', makePath = '', about = '', track = 
     $('.pc-from').textContent = now.from ? `- ${now.from}` : '';
     crane?.setText(now.message);
     crane?.setTheme(now.theme);
-    const [, , light, accent] = THEMES[now.theme];
+    const [, , light, accent] = colorsOf(now.theme);
     root.style.setProperty('--pc-light', `rgb(${light})`);
     root.style.setProperty('--pc-tint', `rgb(${accent})`);
     show();
@@ -123,18 +141,64 @@ export function mount(root, { openPath = '', makePath = '', about = '', track = 
       l.append(i);
       $('.pc-colors').append(l);
     }
+    // The rainbow swatch opens a small window with sliders. The crane behind it changes as you drag.
+    const own = document.createElement('button'), mix = $('.pc-mix');
+    own.type = 'button';
+    own.className = 'pc-own';
+    own.title = 'Your own color';
+    own.setAttribute('aria-label', 'Your own color');
+    own.setAttribute('aria-haspopup', 'dialog');
+    $('.pc-colors').append(own);
+    const sliders = Object.fromEntries([...mix.querySelectorAll('input')].map((i) => [i.name, i]));
+    let before = now.theme;
+    const mark = () => {
+      const custom = !!readCustom(now.theme);
+      own.setAttribute('aria-pressed', custom);
+      own.style.setProperty('--a', custom ? `rgb(${colorsOf(now.theme)[1]})` : 'transparent');
+      for (const i of form.querySelectorAll('[name=theme]')) i.checked = i.value === now.theme;
+    };
+    const dye = (theme) => {
+      now.theme = theme;
+      if (crane) crane.time = Math.max(crane.time, DONE + 3.2);
+      write();
+      mark();
+      $('.pc-link').hidden = true;
+      $('.pc-status').textContent = '';
+    };
+    const tint = () => {
+      for (const k of ['main', 'edge']) mix.style.setProperty(`--${k}`, `hsl(${sliders[k].value} ${sliders.strength.value}% 60%)`);
+    };
+    own.onclick = () => {
+      before = now.theme;
+      const [, main, , accent] = colorsOf(now.theme), was = readCustom(now.theme);
+      const start = was ?? { main: hueOf(main)[0], edge: hueOf(accent)[0], strength: hueOf(main)[1] };
+      for (const k of Object.keys(sliders)) sliders[k].value = start[k];
+      tint();
+      mix.showModal();
+      dye(`${start.main}.${start.edge}.${start.strength}`);
+    };
+    mix.addEventListener('input', () => {
+      tint();
+      dye(`${sliders.main.value}.${sliders.edge.value}.${sliders.strength.value}`);
+    });
+    $('[data-do=mixed]').onclick = () => { mix.close(); track('crane-custom-color'); };
+    $('[data-do=unmix]').onclick = () => { mix.close(); dye(before); };
+    mix.addEventListener('cancel', () => dye(before)); // the Escape key
+    mix.addEventListener('click', (e) => e.target === mix && mix.close()); // a tap outside keeps the color
+    mark();
     const count = () => ($('.pc-count').textContent = `${box.value.length}/${MAX}`);
     count();
     let edited = false;
     form.addEventListener('input', () => {
       now.message = box.value.trim() || EXAMPLE;
       now.from = name.value.trim();
-      now.theme = form.elements.theme.value;
+      now.theme = form.elements.theme.value || now.theme; // empty while a custom color is on
       // The first keystroke skips to the finished crane, so typing shows up on it right away.
       if (!edited && crane) crane.time = Math.max(crane.time, DONE + 3.2);
       edited = true;
       count();
       write();
+      mark();
       $('.pc-link').hidden = true;
       $('.pc-status').textContent = '';
     });
