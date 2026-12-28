@@ -442,11 +442,13 @@ def render(t, o, scene, scale=1.):
     # camera
     fov, el, at = .5, cam["el"], np.array(cam["at"], float)
     foc = h / 2 / np.tan(fov / 2)
-    dist = cam["wide"] * foc / (w / 2)
+    # while the opening line shows, the paper sits lower so the line clears Instagram's top bar
+    low = 1 - ease((t - 2.9) / 1.4) if o["code"] and o["opening"] and o["shape"] == "crane" else 0.
+    dist = cam["wide"] * (1 + .08 * low) * foc / (w / 2)
     eye = at + dist * np.array([0, np.sin(el), np.cos(el)])
     fz = (eye - at) / dist
     fx = np.array([1., 0, 0]); fy = np.cross(fz, fx)
-    mid = .375 if o["code"] else .47        # the object sits higher when the code panel is on
+    mid = .375 + .043 * low if o["code"] else .47        # the object sits higher when the code panel is on
     def project(P):
         d = P - eye
         z = -(d @ fz)
@@ -466,7 +468,7 @@ def render(t, o, scene, scale=1.):
         flash = flash + .45 * np.sin(np.pi * np.clip(gone * 2.5, 0, 1))      # a small spark as each letter lets go
     alpha = live * (1 - gone)
     if o["code"]:      # keep the opening line and the code panel readable
-        alpha = alpha * np.clip((y / scale - 205) / 50, 0, 1) * np.clip((1285 - y / scale) / 45, 0, 1)
+        alpha = alpha * np.clip((y / scale - 205 - 133 * low) / (50 - 20 * low), 0, 1) * np.clip((1285 - y / scale) / 45, 0, 1)
 
     # hide letters that sit behind a nearer surface
     c = max(4, int(9 * scale))
@@ -505,7 +507,7 @@ def render(t, o, scene, scale=1.):
     T = o["seconds"]
     out = 1 - ease((t - T + scene.text_out[0]) / scene.text_out[1])
     hook = 1 if o["shape"] == "crane" else ease((t - .1) / .4)     # the crane's line is there from the first frame
-    words(img, o["opening"], 165 if o["code"] else 250, 38 if o["shape"] != "crane" else 46, light * .8, hook * (1 - ease((t - 3.4) / .7)), scale)
+    words(img, o["opening"], (305 if o["shape"] == "crane" else 165) if o["code"] else 250, 38 if o["shape"] != "crane" else 46, light * .8, hook * (1 - ease((t - (3.1 if o["shape"] == "crane" else 3.4)) / .7)), scale)
     n = len(o["message"].split())
     start, span = (6.2, min(1.7, n * .28)) if o["shape"] == "crane" else (4.8, min(3.4, n * .42))
     size_px = 50 if len(o["message"]) < 60 else 40 if len(o["message"]) < 110 else 33
